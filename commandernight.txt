@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Commander Alignment Matrix</title>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/lucide-static@0.321.0/font/lucide.min.css" rel="stylesheet">
+    <style>
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const App = () => {
+            const [players, setPlayers] = React.useState([]);
+            const [playerName, setPlayerName] = React.useState('');
+            const [stagedPos, setStagedPos] = React.useState(null);
+            const [pods, setPods] = React.useState([]);
+            const [showInstructions, setShowInstructions] = React.useState(true);
+            const [isProcessing, setIsProcessing] = React.useState(false);
+
+            const handleGraphClick = (e) => {
+                if (pods.length > 0) return; 
+                const rect = e.currentTarget.getBoundingClientRect();
+                const x = ((e.clientX - rect.left) / rect.width) * 10 - 5;
+                const y = 5 - ((e.clientY - rect.top) / rect.height) * 10;
+                setStagedPos({ x: parseFloat(x.toFixed(2)), y: parseFloat(y.toFixed(2)) });
+            };
+
+            const handleAddPlayer = () => {
+                if (!playerName.trim() || !stagedPos) return;
+                const parts = playerName.trim().split(' ');
+                const initials = parts.length > 1 ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase() : playerName.substring(0, 2).toUpperCase();
+                const newPlayer = { 
+                    id: Math.random().toString(36).substr(2, 9), 
+                    name: playerName.trim(), 
+                    initials, 
+                    x: stagedPos.x, 
+                    y: stagedPos.y 
+                };
+                setPlayers([...players, newPlayer]);
+                setPlayerName('');
+                setStagedPos(null);
+            };
+
+            const generatePods = () => {
+                const n = players.length;
+                if (n < 3) return;
+                setIsProcessing(true);
+
+                setTimeout(() => {
+                    let fours = Math.floor(n / 4), rem = n % 4, threes = 0;
+                    if (rem === 1 && fours >= 2) { fours -= 2; threes = 3; }
+                    else if (rem === 2 && fours >= 1) { fours -= 1; threes = 2; }
+                    else if (rem === 3) { threes = 1; }
+
+                    const podSizeList = [...Array(fours).fill(4), ...Array(threes).fill(3)];
+                    let bestConfig = null, minTotalCost = Infinity;
+
+                    // Global spread and overlap optimization (1000 iterations)
+                    for (let iter = 0; iter < 1000; iter++) {
+                        let pool = [...players].sort(() => Math.random() - 0.5), currentPods = [], currentCost = 0;
+                        for (const size of podSizeList) {
+                            const pod = pool.splice(0, size);
+                            currentPods.push(pod);
+                            const cx = pod.reduce((s, p) => s + p.x, 0) / pod.length;
+                            const cy = pod.reduce((s, p) => s + p.y, 0) / pod.length;
+                            pod.forEach(p => currentCost += Math.pow(p.x - cx, 2) + Math.pow(p.y - cy, 2));
+                        }
+                        if (currentCost < minTotalCost) { minTotalCost = currentCost; bestConfig = currentPods; }
+                    }
+                    setPods(bestConfig);
+                    setIsProcessing(false);
+                }, 150);
+            };
+
+            const renderPodBlob = (pod, index) => {
+                if (pod.length < 2) return null;
+                const pts = pod.map(p => ({ x: ((p.x + 5) / 10) * 100, y: (1 - (p.y + 5) / 10) * 100 }));
+                const cx = pts.reduce((a, b) => a + b.x, 0) / pts.length;
+                const cy = pts.reduce((a, b) => a + b.y, 0) / pts.length;
+                const sorted = pts.sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx));
+                const padding = 7;
+                const path = sorted.map((p, i) => {
+                    const angle = Math.atan2(p.y - cy, p.x - cx);
+                    return `${i === 0 ? 'M' : 'L'} ${p.x + Math.cos(angle) * padding},${p.y + Math.sin(angle) * padding}`;
+                }).join(' ') + ' Z';
+                const colors = ['#3b82f6', '#10b981', '#f59e0b', '#a855f7', '#f43f5e'];
+                return <path key={index} d={path} fill={colors[index % 5]} fillOpacity="0.2" stroke={colors[index % 5]} strokeWidth="3" strokeLinejoin="round" />;
+            };
+
+            const isRevealed = pods.length > 0;
+
+            return (
+                <div className="min-h-screen bg-neutral-100 text-slate-900 p-4 font-sans pb-20">
+                    <div className="max-w-4xl mx-auto space-y-6">
+                        
+                        {/* HEADER & INSTRUCTIONS: EXACT TEXT SYNC */}
+                        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                            <div className="p-6 flex items-center justify-between bg-slate-900 text-white">
+                                <h1 className="text-xl font-bold uppercase tracking-wider">How to Place Your Token</h1>
+                                <button onClick={() => setShowInstructions(!showInstructions)} className="text-xs font-black uppercase tracking-widest px-3 py-1 bg-white/10 rounded-full">
+                                    {showInstructions ? "Hide Guide" : "Show Guide"}
+                                </button>
+                            </div>
+                            {showInstructions && (
+                                <div className="p-8 space-y-8 border-t border-slate-100">
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
+                                        <div className="space-y-4">
+                                            <h3 className="font-bold text-slate-900 text-sm border-b pb-2 uppercase tracking-tighter">YOUR DECK: Speed & Power (Vertical)</h3>
+                                            <div className="space-y-3 text-xs leading-relaxed text-slate-600">
+                                                <p><strong className="text-slate-900">TOP: High Impact – High Bracket 3.</strong> My deck is hyper-consistent and builds toward "inevitable" win states that are very hard to stop once moving.</p>
+                                                <p><strong className="text-slate-900">MIDDLE: Balanced Rhythm –</strong> My deck has a clear, broadcasted win path that allows for a back-and-forth struggle before the finish line.</p>
+                                                <p><strong className="text-slate-900">BOTTOM: Casual Discovery – Low Bracket 2.</strong> My deck is a slower "trial" build, a flavor-first project, or a lower-power precon.</p>
+                                            </div>
+                                        </div>
+                                        <div className="space-y-4">
+                                            <h3 className="font-bold text-slate-900 text-sm border-b pb-2 uppercase tracking-tighter">YOUR POD: Interaction Tolerance (Horizontal)</h3>
+                                            <div className="space-y-3 text-xs leading-relaxed text-slate-600">
+                                                <p><strong className="text-slate-900">LEFT: Tactical (The "Obstacle Course") –</strong> I am fine with high-friction play. I expect to navigate through control, stax, or hard disruption to find my win.</p>
+                                                <p><strong className="text-slate-900">MIDDLE: Standard (The "Back-and-Forth") –</strong> I am fine with a normal trade of resources. I expect reactive removal and board wipes to be common.</p>
+                                                <p><strong className="text-slate-900">RIGHT: Developmental (The "Sandbox") –</strong> I want a low-interference space. I expect a game where everyone largely focuses on their own engine.</p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div className="pt-6 border-t border-slate-100 flex flex-col md:flex-row gap-4 md:gap-10">
+                                        <div className="text-[11px] text-slate-600 bg-slate-50 p-4 rounded-xl border border-slate-100 flex-1">
+                                            <strong className="text-slate-900 block mb-1 uppercase tracking-widest">Vertical is about YOU</strong>
+                                            It is a honest self-report of your deck's potential.
+                                        </div>
+                                        <div className="text-[11px] text-slate-600 bg-slate-50 p-4 rounded-xl border border-slate-100 flex-1">
+                                            <strong className="text-slate-900 block mb-1 uppercase tracking-widest">Horizontal is about the POD</strong>
+                                            It is the "social contract" you are signing for this game.
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* NAME ENTRY: ABOVE GRAPH */}
+                        {!isRevealed && (
+                            <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                                <label className="block text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 mb-3">Identity Entry</label>
+                                <input 
+                                    type="text" 
+                                    value={playerName} 
+                                    onChange={(e) => setPlayerName(e.target.value)} 
+                                    placeholder="First Name + Last Initial" 
+                                    className="w-full px-5 py-4 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-2 focus:ring-blue-500 outline-none text-sm transition-all" 
+                                />
+                            </div>
+                        )}
+
+                        {/* ALIGNMENT MATRIX */}
+                        <div className="bg-white p-12 md:p-24 rounded-2xl shadow-sm border border-slate-200 relative overflow-hidden">
+                            <div className="absolute top-8 left-1/2 -translate-x-1/2 text-center z-30">
+                                <span className="text-sm font-black text-slate-800 block uppercase">High Impact</span>
+                                <span className="text-[10px] font-bold text-slate-400 uppercase italic">High Bracket 3</span>
+                            </div>
+                            <div className="absolute bottom-8 left-1/2 -translate-x-1/2 text-center z-30">
+                                <span className="text-sm font-black text-slate-800 block uppercase">Casual Discovery</span>
+                                <span className="text-[10px] font-bold text-slate-400 uppercase italic">Bracket 2</span>
+                            </div>
+                            <div className="absolute left-0 top-1/2 -translate-y-1/2 -rotate-90 origin-center z-30 whitespace-nowrap px-4 translate-x-12">
+                                <span className="text-sm font-black text-slate-800 block uppercase">Tactical</span>
+                                <span className="text-[10px] font-bold text-slate-400 uppercase italic">"Obstacle Course"</span>
+                            </div>
+                            <div className="absolute right-0 top-1/2 -translate-y-1/2 rotate-90 origin-center z-30 whitespace-nowrap px-4 -translate-x-12">
+                                <span className="text-sm font-black text-slate-800 block uppercase">Developmental</span>
+                                <span className="text-[10px] font-bold text-slate-400 uppercase italic">"The Sandbox"</span>
+                            </div>
+
+                            <div onClick={handleGraphClick} className={`relative mx-auto bg-slate-50 border-2 border-slate-100 rounded-2xl cursor-crosshair h-full w-full aspect-square shadow-inner transition-opacity ${!playerName.trim() && !isRevealed ? 'opacity-40' : 'opacity-100'}`}>
+                                {[...Array(9)].map((_, i) => (
+                                    <React.Fragment key={i}>
+                                        <div className="absolute h-px w-full bg-slate-200/50" style={{ top: `${(i + 1) * 10}%` }} />
+                                        <div className="absolute w-px h-full bg-slate-200/50" style={{ left: `${(i + 1) * 10}%` }} />
+                                    </React.Fragment>
+                                ))}
+                                <div className="absolute top-1/2 w-full h-0.5 bg-slate-300 -translate-y-1/2" />
+                                <div className="absolute left-1/2 h-full w-0.5 bg-slate-300 -translate-x-1/2" />
+                                
+                                <svg className="absolute inset-0 w-full h-full pointer-events-none z-10 overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">
+                                    {isRevealed && pods.map((pod, i) => renderPodBlob(pod, i))}
+                                </svg>
+
+                                {stagedPos && !isRevealed && (
+                                    <div className="absolute w-8 h-8 rounded-full bg-blue-500/20 border-2 border-blue-500 animate-pulse -translate-x-1/2 translate-y-1/2 flex items-center justify-center z-40" style={{ left: `${((stagedPos.x + 5) / 10) * 100}%`, bottom: `${((stagedPos.y + 5) / 10) * 100}%` }}>
+                                        <div className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+                                    </div>
+                                )}
+
+                                {players.map(p => (
+                                    <div key={p.id} className={`absolute w-7 h-7 rounded-full flex items-center justify-center text-[9px] font-black shadow-lg border-2 -translate-x-1/2 translate-y-1/2 transition-all duration-700 z-20 ${isRevealed ? 'bg-slate-900 border-white text-white scale-110' : 'bg-white border-slate-300 text-transparent opacity-60'}`} style={{ left: `${((p.x + 5) / 10) * 100}%`, bottom: `${((p.y + 5) / 10) * 100}%` }}>
+                                        {isRevealed ? p.initials : ""}
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+
+                        {/* SUBMIT & POD CONTROLS: BELOW GRAPH */}
+                        <div className="flex flex-col gap-4">
+                            {!isRevealed && (
+                                <button 
+                                    onClick={handleAddPlayer} 
+                                    disabled={!playerName.trim() || !stagedPos} 
+                                    className="w-full py-5 bg-blue-600 text-white rounded-2xl font-black text-xs uppercase tracking-[0.2em] disabled:opacity-20 transition-all hover:bg-blue-700 active:scale-[0.98] shadow-lg"
+                                >
+                                    Add Entry to Lobby
+                                </button>
+                            )}
+                            {players.length >= 3 && (
+                                <button 
+                                    onClick={generatePods} 
+                                    disabled={isProcessing} 
+                                    className="w-full py-5 bg-slate-900 text-white rounded-2xl font-black text-xs uppercase tracking-[0.2em] hover:bg-slate-800 transition-all shadow-xl disabled:opacity-50"
+                                >
+                                    {isProcessing ? "Analyzing Coordinates..." : isRevealed ? "Recalculate Groupings" : "Form Pods & Reveal"}
+                                </button>
+                            )}
+                        </div>
+
+                        {/* LOBBY LIST: BELOW GRAPH / NON-ANONYMOUS */}
+                        <section className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                            <div className="flex items-center justify-between mb-6">
+                                <h2 className="font-black flex items-center gap-2 text-[10px] uppercase tracking-widest text-slate-400">
+                                    Active Lobby ({players.length})
+                                </h2>
+                                {players.length > 0 && !isRevealed && <button onClick={() => setPlayers([])} className="text-[10px] font-bold text-red-400 uppercase">Wipe Lobby</button>}
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                                {players.length === 0 ? (
+                                    <div className="col-span-full py-10 text-center opacity-20">
+                                        <p className="text-[10px] uppercase font-black tracking-widest">No entries staged</p>
+                                    </div>
+                                ) : (
+                                    players.map((p) => (
+                                        <div key={p.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100 group transition-all hover:bg-white hover:shadow-sm">
+                                            <span className="font-bold text-[11px] text-slate-700">{p.name}</span>
+                                            {!isRevealed && (
+                                                <button onClick={() => removePlayer(p.id)} className="text-slate-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all">
+                                                    ×
+                                                </button>
+                                            )}
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                        </section>
+
+                        {/* REVEALED PODS SUMMARY */}
+                        {isRevealed && (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 animate-in fade-in slide-in-from-bottom-4 duration-700">
+                                {pods.map((pod, i) => (
+                                    <div key={i} className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 border-l-4" style={{ borderColor: ['#3b82f6', '#10b981', '#f59e0b', '#a855f7', '#f43f5e'][i % 5] }}>
+                                        <p className="text-[10px] font-black text-slate-400 mb-3 tracking-widest">SECTOR {i+1}</p>
+                                        <div className="flex flex-wrap gap-2">
+                                            {pod.map(p => (
+                                                <span key={p.id} className="text-[10px] px-2 py-1 bg-slate-50 border border-slate-100 rounded-lg font-black uppercase text-slate-700">
+                                                    {p.name}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
